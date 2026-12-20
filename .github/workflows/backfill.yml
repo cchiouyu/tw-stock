@@ -1,0 +1,43 @@
+name: 回補歷史資料（回測用）
+
+on:
+  schedule:
+    # 每月 2 號 台灣時間 09:10 更新一次
+    - cron: '10 1 2 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: backfill
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 沒有每日資料就先跑一次
+        run: test -f data/snapshot.json || node scripts/daily.mjs
+      - name: 從 FinMind 回補（可中斷，下次接續）
+        run: node scripts/backfill.mjs
+        env:
+          # 選填：FinMind 免費註冊的金鑰，有的話速度快一倍
+          FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+          MAX_MINUTES: '320'
+      - name: 產生回測資料
+        run: node scripts/build-backtest.mjs
+      - name: 提交
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/hist data/universe.json data/backtest.json data/seed-closes.json
+          test -f data/snapshot.json && git add data/snapshot.json data/closes.json data/flows.json || true
+          if git diff --cached --quiet; then echo "沒有變動"; exit 0; fi
+          git commit -m "回補歷史資料"
+          for i in 1 2 3; do git pull --rebase -q origin main && git push && break; sleep 5; done

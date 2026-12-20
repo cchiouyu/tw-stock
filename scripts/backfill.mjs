@@ -1,0 +1,147 @@
+// 一次性（或每月）回補歷史資料，給回測和趨勢用。資料來源：FinMind 免費 API。
+// 免費額度：沒金鑰每小時約 300 次、有免費金鑰約 600 次。這支會自動放慢速度，可以中斷後再跑（會接續）。
+// 環境變數：FINMIND_TOKEN（選填）、UNIVERSE（預設 150 檔）、MAX_MINUTES（預設 320）
+import fs from 'node:fs';
+import path from 'node:path';
+import { DATA, readJSON, writeJSON, getJSON, sleep, isCommon, num } from './util.mjs';
+
+const TOKEN = process.env.FINMIND_TOKEN || '';
+const N = Number(process.env.UNIVERSE || 150);
+const MAX_MIN = Number(process.env.MAX_MINUTES || 320);
+const GAP = Number(process.env.GAP_MS || (TOKEN ? 6500 : 12500));
+const START = '2018-06-01';
+const t0 = Date.now();
+const log = (...a) => console.log(new Date().toISOString(), ...a);
+
+async function fm(dataset, id, start) {
+  const u = new URL('https://api.finmindtrade.com/api/v4/data');
+  u.searchParams.set('dataset', dataset);
+  u.searchParams.set('data_id', id);
+  u.searchParams.set('start_date', start);
+  const headers = TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {};
+  for (let i = 0; i < 4; i++) {
+    const res = await fetch(u, { headers });
+    if (res.status === 402 || res.status === 429) { log('額度用完，等 10 分鐘'); await sleep(600000); continue; }
+    const j = await res.json().catch(() => null);
+    await sleep(GAP);
+    if (j && j.status === 200) return j.data || [];
+    if (j && j.status === 402) { log('額度用完，等 10 分鐘'); await sleep(600000); continue; }
+    log('FinMind 錯誤', dataset, id, j?.msg || res.status);
+  }
+  throw new Error(`FinMind 失敗 ${dataset} ${id}`);
+}
+
+// 依成交值挑前 N 檔一般股票，加上 0050 當基準
+function pickUniverse() {
+  const snap = readJSON('snapshot.json', null);
+  const fixed = readJSON('universe.json', null); // 固定名單（第一次產生後就沿用，避免每次換股）
+  if (fixed?.codes?.length) return fixed.codes;
+  if (!snap) throw new Error('請先跑 daily.mjs 產生 snapshot.json');
+  const codes = snap.rows.filter((r) => isCommon(r.c) && r.v).sort((a, b) => b.v - a.v).slice(0, N).map((r) => r.c);
+  const list = ['0050', ...codes];
+  writeJSON('universe.json', { generated: snap.date, rule: `成交值前 ${N} 名（${snap.date}）+ 0050`, codes: list });
+  return list;
+}
+
+function monthKey(d) { return d.slice(0, 7); }
+function prevMonth(ym, k = 1) {
+  let [y, m] = ym.split('-').map(Number);
+  m -= k;
+  while (m <= 0) { m += 12; y--; }
+  return `${y}-${String(m).padStart(2, '0')}`;
+}
+
+// 每檔算出每個月底的特徵
+function buildFeatures(id, price, divs, rev, per, inst) {
+  price.sort((a, b) => (a.date < b.date ? -1 : 1));
+  const D = price.map((p) => p.date), C = price.map((p) => p.close), V = price.map((p) => p.Trading_Volume || 0);
+  // 還原權息：除權息日之前的價格乘上 after/before
+  const A = C.slice();
+  for (const d of divs) {
+    const bp = num(d.before_price), ap = num(d.after_price);
+    if (!bp || !ap || ap >= bp) continue;
+    const f = ap / bp;
+    for (let i = 0; i < D.length && D[i] < d.date; i++) A[i] *= f;
+  }
+  const revMap = new Map(rev.map((r) => [`${r.revenue_year}-${String(r.revenue_month).padStart(2, '0')}`, r.revenue]));
+  per.sort((a, b) => (a.date < b.date ? -1 : 1));
+  const net = {}; // date → [foreign, trust]
+  for (const r of inst) {
+    const k = r.name === 'Foreign_Investor' ? 0 : r.name === 'Investment_Trust' ? 1 : -1;
+    if (k < 0) continue;
+    (net[r.date] ||= [0, 0])[k] += (r.buy || 0) - (r.sell || 0);
+  }
+  // 月底索引
+  const ends = [];
+  for (let i = 0; i < D.length; i++) if (i === D.length - 1 || monthKey(D[i + 1]) !== monthKey(D[i])) ends.push(i);
+  const lastDate = D[D.length - 1];
+  const out = {};
+  let pi = 0;
+  for (let e = 0; e < ends.length; e++) {
+    const i = ends[e];
+    const m = monthKey(D[i]);
+    if (m < '2019-01') continue;
+    const ma = (n) => (i + 1 >= n ? A.slice(i + 1 - n, i + 1).reduce((s, x) => s + x, 0) / n : null);
+    const ma20 = ma(20), ma60 = ma(60);
+    const nextI = ends[e + 1];
+    // 下個月底如果其實是「還沒結束的這個月」，就不算報酬
+    const partial = nextI === D.length - 1 && monthKey(lastDate) === new Date().toISOString().slice(0, 7);
+    const ret1 = nextI != null && !partial ? A[nextI] / A[i] - 1 : null;
+    const r1 = revMap.get(prevMonth(m, 1)), r13 = revMap.get(prevMonth(m, 13));
+    let s3 = 0, s15 = 0, ok3 = true;
+    for (let k = 1; k <= 3; k++) { const a = revMap.get(prevMonth(m, k)), b = revMap.get(prevMonth(m, k + 12)); if (a == null || !b) ok3 = false; else { s3 += a; s15 += b; } }
+    const rm = prevMonth(m, 1), [ry, rmm] = rm.split('-').map(Number);
+    let cy = 0, cp = 0, okc = true;
+    for (let k = 1; k <= rmm; k++) { const key = `${ry}-${String(k).padStart(2, '0')}`, pk = `${ry - 1}-${String(k).padStart(2, '0')}`; const a = revMap.get(key), b = revMap.get(pk); if (a == null || !b) okc = false; else { cy += a; cp += b; } }
+    while (pi + 1 < per.length && per[pi + 1].date <= D[i]) pi++;
+    const pr = per[pi] && per[pi].date <= D[i] ? per[pi] : null;
+    let f20 = 0, t20 = 0, t5 = 0, vol20 = 0, vol5 = 0, haveInst = false;
+    for (let k = Math.max(0, i - 19); k <= i; k++) {
+      const n = net[D[k]];
+      if (n) { haveInst = true; f20 += n[0]; t20 += n[1]; if (k > i - 5) t5 += n[1]; }
+      vol20 += V[k]; if (k > i - 5) vol5 += V[k];
+    }
+    out[m] = {
+      ret1, close: A[i], ma20, ma60,
+      ret20: i >= 20 ? (A[i] / A[i - 20] - 1) * 100 : null,
+      ret60: i >= 60 ? (A[i] / A[i - 60] - 1) * 100 : null,
+      revYoY: r1 != null && r13 ? (r1 / r13 - 1) * 100 : null,
+      revYoY3: ok3 && s15 ? (s3 / s15 - 1) * 100 : null,
+      revCumYoY: okc && cp ? (cy / cp - 1) * 100 : null,
+      pe: pr ? pr.PER || null : null, pb: pr ? pr.PBR || null : null, dy: pr ? pr.dividend_yield ?? null : null,
+      f20: haveInst ? f20 : null, t20: haveInst ? t20 : null, t5: haveInst ? t5 : null, vol20, vol5,
+    };
+  }
+  // 最近 130 個交易日（未還原）給每日趨勢用
+  const seed = D.slice(-130).map((d, k) => [d, C[C.length - 130 + k] ?? C[k], V[V.length - 130 + k] ?? V[k]]);
+  return { months: out, seed: D.length >= 130 ? seed : D.map((d, k) => [d, C[k], V[k]]) };
+}
+
+async function main() {
+  const uni = pickUniverse();
+  log('名單', uni.length, '檔');
+  fs.mkdirSync(path.join(DATA, 'hist'), { recursive: true });
+  let done = 0, skipped = 0;
+  for (const id of uni) {
+    const file = `hist/${id}.json`;
+    const old = readJSON(file, null);
+    if (old && Date.now() - new Date(old.fetched).getTime() < 25 * 86400000) { skipped++; continue; }
+    if ((Date.now() - t0) / 60000 > MAX_MIN) { log('時間到，先停（下次會接續）'); break; }
+    try {
+      const isEtf = !isCommon(id);
+      const price = await fm('TaiwanStockPrice', id, START);
+      const divs = await fm('TaiwanStockDividendResult', id, START);
+      const rev = isEtf ? [] : await fm('TaiwanStockMonthRevenue', id, '2017-06-01');
+      const per = isEtf ? [] : await fm('TaiwanStockPER', id, '2018-12-01');
+      const inst = isEtf ? [] : await fm('TaiwanStockInstitutionalInvestorsBuySell', id, '2018-10-01');
+      if (!price.length) { log('沒有股價', id); continue; }
+      const f = buildFeatures(id, price, divs, rev, per, inst);
+      writeJSON(file, { id, fetched: new Date().toISOString(), ...f });
+      done++;
+      log('完成', id, `${done + skipped}/${uni.length}`);
+    } catch (e) { log('失敗', id, e.message); }
+  }
+  log('本次完成', done, '已有', skipped);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

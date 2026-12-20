@@ -1,0 +1,34 @@
+name: 每日更新分數
+
+on:
+  schedule:
+    # 週一到週五 台灣時間 18:40（三大法人資料大約 16:30 後公布）
+    - cron: '40 10 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily
+  cancel-in-progress: false
+
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 抓證交所資料並打分數
+        run: node scripts/daily.mjs
+      - name: 有變動才提交
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/snapshot.json data/closes.json data/flows.json
+          if git diff --cached --quiet; then echo "沒有變動"; exit 0; fi
+          git commit -m "每日更新分數"
+          for i in 1 2 3; do git pull --rebase -q origin main && git push && break; sleep 5; done

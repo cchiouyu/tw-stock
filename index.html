@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>台股健檢</title>
+<meta name="theme-color" content="#0f172a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>台股健檢</h1>
+  <div id="dataDate" class="muted small"></div>
+</header>
+<div id="market" class="market"></div>
+<nav class="tabs">
+  <button data-tab="hold" class="on">持股健檢</button>
+  <button data-tab="screen">選股</button>
+  <button data-tab="bt">回測</button>
+  <button data-tab="about">說明</button>
+</nav>
+<main>
+  <section id="tab-hold"></section>
+  <section id="tab-screen" hidden></section>
+  <section id="tab-bt" hidden></section>
+  <section id="tab-about" hidden></section>
+</main>
+<footer class="disclaimer">本工具只整理公開資料並依固定規則打分數，是個人參考用，不是投資建議，也不能下單。分數和回測結果不保證未來表現，買賣請自行判斷並承擔風險。</footer>
+<dialog id="detail"></dialog>
+<dialog id="welcome">
+  <h2>使用前請先看</h2>
+  <p>這個 App 只顯示公開資料和規則算出的分數，<b>不是投資建議</b>，也不會連到券商或幫你下單。</p>
+  <p>分數只是一種整理方式，可能有錯或資料延遲。回測是用過去資料模擬，過去賺錢的條件以後不一定有效。</p>
+  <button id="welcomeOk" class="primary">我知道了</button>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
