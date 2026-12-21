@@ -72,7 +72,7 @@ function signals(r, h, weight) {
   }
   if (r.rc != null && r.rc < 0) add(`今年累計營收衰退 ${fmt(-r.rc)}%`, 'warn');
   if (r.g60 != null) r.g60 < 0 ? add(`跌破季線 ${fmt(-r.g60)}%`, 'warn') : r.g60 > 35 ? add(`離季線 +${fmt(r.g60)}%，漲多`, 'warn') : add('站上季線', 'good');
-  if (r.h60 && r.p < r.h60 * 0.8) add(`比 60 日高點低 ${fmt((1 - r.p / r.h60) * 100)}%`, 'warn');
+  if (r.d52 != null && r.d52 <= -20) add(`比 52 週高點低 ${fmt(-r.d52)}%`, 'warn');
   if (r.tr != null) { if (r.tr <= -1) add('投信近 20 日明顯賣超', 'warn'); else if (r.tr >= 1) add('投信近 20 日買超', 'good'); }
   if (r.fr != null) { if (r.fr <= -5) add('外資近 20 日明顯賣超', 'warn'); else if (r.fr >= 5) add('外資近 20 日買超', 'good'); }
   if (r.rh === 1) add('月營收創 12 個月新高', 'good');
