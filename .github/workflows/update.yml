@@ -1,0 +1,59 @@
+name: 每日更新（抓資料、算分數和回測）
+
+# 平常：每個交易日晚上只補當天的資料（幾分鐘）。
+# 第一次（或中斷過）：從最新往回補到 2018 年，每 40 分鐘先存一次、更新網頁；
+# 一次跑不完會自動再開一次接著補，已經抓過的日期不會重抓。
+on:
+  schedule:
+    # 週一到週五 台灣時間 18:40（三大法人資料大約 16:30 後公布）
+    - cron: '40 10 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 抓資料、算分數（分段存檔）
+        id: fetch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          stop=$(( $(date +%s) + 280 * 60 ))
+          first=""; left=""
+          while :; do
+            node scripts/fetch.mjs --minutes 40 > fetch.log 2>&1 || echo "抓資料中途出錯，先存已經抓到的"
+            grep -v '沒開市' fetch.log | tail -n 40
+            prev="$left"
+            left=$(grep '^REMAINING' fetch.log | awk '{print $2}')
+            left=${left:-unknown}
+            first=${first:-$left}
+            node scripts/build.mjs
+            git add data
+            if ! git diff --cached --quiet; then
+              git commit -q -m "更新資料（還剩 $left 項）"
+              for i in 1 2 3 4; do git pull --rebase -q origin main && git push -q && break; sleep $((i * 10)); done
+            fi
+            [ "$left" = "0" ] && break
+            [ "$left" = "$prev" ] && { echo "這一段沒有進度（可能被網站暫時擋住），先停"; break; }
+            [ $(date +%s) -gt $stop ] && break
+          done
+          echo "remaining=$left" >> "$GITHUB_OUTPUT"
+          echo "progress=$([ "$left" != "$first" ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+      - name: 還沒補完就再開一次
+        if: steps.fetch.outputs.remaining != '0' && steps.fetch.outputs.progress == 'yes'
+        run: gh workflow run update.yml --ref "${{ github.ref_name }}"
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -32,28 +32,42 @@ export function rocDate(s) {
   return `${y}-${t.slice(3, 5)}-${t.slice(5, 7)}`;
 }
 
-export async function getJSON(url, { tries = 3, wait = 5000 } = {}) {
-  let last;
-  for (let i = 0; i < tries; i++) {
-    try {
-      const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 tw-stock-checkup', Accept: 'application/json' } });
-      if (res.status === 402 || res.status === 429) { last = new Error(`rate limited ${res.status}`); last.rate = true; await sleep(wait * 6); continue; }
-      if (!res.ok) throw new Error(`HTTP ${res.status} ${url}`);
-      const text = await res.text();
-      return JSON.parse(text);
-    } catch (e) { last = e; await sleep(wait); }
-  }
-  throw last;
-}
-
 // 一般股票：四碼數字（排除 ETF、權證、特別股）
 export const isCommon = (code) => /^[1-9]\d{3}$/.test(code);
 
-export function sma(arr, n) {
-  if (arr.length < n) return null;
-  let s = 0;
-  for (let i = arr.length - n; i < arr.length; i++) s += arr[i];
-  return s / n;
-}
-export function pct(a, b) { return a != null && b ? (a / b - 1) * 100 : null; }
 export const round = (x, d = 2) => (x == null || !Number.isFinite(x) ? null : Math.round(x * 10 ** d) / 10 ** d);
+
+// ---- 原始資料存檔（gzip JSON）----
+import zlib from 'node:zlib';
+export function readGz(file, fallback = null) {
+  try { return JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(DATA, file))).toString('utf8')); } catch { return fallback; }
+}
+export function writeGz(file, obj) {
+  const p = path.join(DATA, file);
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, zlib.gzipSync(JSON.stringify(obj), { level: 9 }));
+}
+export const exists = (file) => fs.existsSync(path.join(DATA, file));
+export const listDir = (dir) => { try { return fs.readdirSync(path.join(DATA, dir)); } catch { return []; } };
+
+// 台灣時間的今天（YYYY-MM-DD）和現在幾點
+export function twNow() {
+  const t = new Date(Date.now() + 8 * 3600000);
+  return { date: t.toISOString().slice(0, 10), hour: t.getUTCHours() + t.getUTCMinutes() / 60 };
+}
+export const addDays = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+export const isWeekday = (iso) => { const w = new Date(iso + 'T00:00:00Z').getUTCDay(); return w > 0 && w < 6; };
+// 民國 113/07/01、113年07月01日 → 2024-07-01
+export function rocAny(s) {
+  if (/^\d{7}$/.test(String(s).trim())) return rocDate(s);
+  const m = String(s).match(/(\d{2,3})\D+(\d{1,2})\D+(\d{1,2})/);
+  return m ? `${+m[1] + 1911}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : null;
+}
+// '2024-11' + 2 → '2025-01'
+export function addMonths(ym, n) {
+  let [y, m] = ym.split('-').map(Number);
+  m += n;
+  y += Math.floor((m - 1) / 12);
+  m = ((((m - 1) % 12) + 12) % 12) + 1;
+  return `${y}-${String(m).padStart(2, '0')}`;
+}
