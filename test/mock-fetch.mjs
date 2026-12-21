@@ -12,6 +12,16 @@ for (const [c, s] of Object.entries(series)) {
   if (ev) for (const x of s) if (x.date >= ev[0]) x.close = +(x.close * ev[1]).toFixed(2);
   s.forEach((x, i) => { const ref = i ? s[i - 1].close * (ev && x.date >= ev[0] && s[i - 1].date < ev[0] ? ev[1] : 1) : x.close; x.spread = +(x.close - ref).toFixed(2); });
 }
+// 測試興櫃：1212 在 2023-03-01 上市，之前是興櫃（沒有漲跌幅限制，有幾天 ±30%），上市第 3 天又漲 25%。
+// 本益比從上市才有；法人資料興櫃時就有（FinMind 也是這樣）。這些大漲跌都是真的，不能當成分割。
+const LISTED = { '1212': '2023-03-01' };
+{
+  const s = series['1212'], L = LISTED['1212'], li = s.findIndex((x) => x.date >= L);
+  const jumps = [[li - 400, 1.3], [li - 250, 0.7], [li - 90, 1.35], [li + 2, 1.25]];
+  for (const [j, f] of jumps) for (let k = j; k < s.length; k++) s[k].close = +(s[k].close * f).toFixed(2);
+  s.forEach((x, i) => { x.spread = +(x.close - (i ? s[i - 1].close : x.close)).toFixed(2); });
+  s.at(-1).Trading_Volume = 9e7; // 確保在回補名單裡
+}
 const roc = (iso) => `${+iso.slice(0, 4) - 1911}${iso.slice(5, 7)}${iso.slice(8, 10)}`;
 const last = bdays.at(-1);
 const json = (o) => new Response(JSON.stringify(o), { status: 200 });
@@ -35,7 +45,7 @@ globalThis.fetch = async (u) => {
     if (ds === 'TaiwanStockPrice') data = s.filter((x) => x.date >= st);
     if (ds === 'TaiwanStockDividendResult') data = ['2019-07-15', '2020-07-15', '2021-07-15', '2022-07-15', '2023-07-17', '2024-07-15', '2025-07-15', '2026-07-15'].map((d) => { const x = s.find((y) => y.date >= d); return { date: x.date, before_price: x.close, after_price: x.close - 2 }; });
     if (ds === 'TaiwanStockMonthRevenue') { const ci = codes.indexOf(id); for (let y = 2017; y <= 2026; y++) for (let m = 1; m <= 12; m++) { if (y === 2026 && m > 11) break; data.push({ date: `${m === 12 ? y + 1 : y}-${String(m === 12 ? 1 : m + 1).padStart(2, '0')}-01`, revenue: Math.round(1e9 * (1 + ci * 0.01) * Math.pow(1 + ((ci % 7) - 2) * 0.01, (y - 2017) * 12 + m) * (1 + rnd() * 0.1)), revenue_year: y, revenue_month: m }); } }
-    if (ds === 'TaiwanStockPER') data = s.filter((x, k) => x.date >= st && k % 5 === 0).map((x) => ({ date: x.date, PER: 10 + (x.close % 30), PBR: 1 + (x.close % 4), dividend_yield: 3 }));
+    if (ds === 'TaiwanStockPER') data = s.filter((x, k) => x.date >= st && x.date >= (LISTED[id] || '') && (k % 5 === 0 || x.date === LISTED[id])).map((x) => ({ date: x.date, PER: 10 + (x.close % 30), PBR: 1 + (x.close % 4), dividend_yield: 3 }));
     if (ds === 'TaiwanStockInstitutionalInvestorsBuySell') data = s.filter((x) => x.date >= st).flatMap((x) => [{ date: x.date, name: 'Foreign_Investor', buy: Math.round(rnd() * 1e6), sell: Math.round(rnd() * 1e6) }, { date: x.date, name: 'Investment_Trust', buy: Math.round(rnd() * 1e5), sell: Math.round(rnd() * 1e5) }]);
     return json({ msg: 'success', status: 200, data });
   }

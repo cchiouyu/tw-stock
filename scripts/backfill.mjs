@@ -10,6 +10,7 @@ const N = Number(process.env.UNIVERSE || 150);
 const MAX_MIN = Number(process.env.MAX_MINUTES || 320);
 const GAP = Number(process.env.GAP_MS || (TOKEN ? 6500 : 12500));
 const START = '2018-06-01';
+const PER_START = '2018-12-01';
 const t0 = Date.now();
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -55,26 +56,41 @@ function prevMonth(ym, k = 1) {
 // 股票分割、減資、面額變更：FinMind 的股價沒有還原這些，除權息資料也不含。
 // 台股有 ±10% 漲跌幅限制，相鄰兩天收盤差超過 11% 又不是除權息日，就是參考價被重設了。
 // 參考價 = 收盤 − 漲跌價差（spread），調整倍數 = 參考價 ÷ 前一天收盤。
+// 例外：新股上市、減資後恢復買賣的前 5 個交易日沒有漲跌幅限制，這幾天的大漲跌是真的，不調整。
 // 回傳每一天要乘的倍數（只含分割類，不含除權息）。
-function splitFactors(price, divDates) {
+function splitFactors(price, divDates, freeDays = 0) {
   const n = price.length, S = new Array(n).fill(1), events = [];
+  let freeUntil = freeDays; // 這個索引之前（含）沒有漲跌幅限制
   for (let i = 1; i < n; i++) {
     const c0 = price[i - 1].close, c1 = price[i].close;
     const r = c1 / c0;
     if (r > 0.89 && r < 1.12) continue;
     if (divDates.has(price[i].date)) continue;
+    if (i <= freeUntil) continue;
     const ref = c1 - (num(price[i].spread) ?? NaN);
     // spread 不合理（參考價算出來和收盤差超過漲跌幅）就當作那天沒漲跌
     let f = ref > 0 && Math.abs(c1 / ref - 1) <= 0.105 ? ref / c0 : r;
-    if (Math.abs(f - 1) < 0.11) continue; // 參考價沒變：真的大漲跌（例如新股上市前幾天沒有漲跌幅限制）
+    if (Math.abs(f - 1) < 0.11) continue; // 參考價沒變：真的大漲跌
     events.push({ date: price[i].date, f: Math.round(f * 10000) / 10000 });
     for (let k = 0; k < i; k++) S[k] *= f;
+    freeUntil = i + 4; // 恢復買賣後的前 5 天（含這天）沒有漲跌幅限制
   }
   return { S, events };
 }
 
+// 上市（櫃）日：FinMind 的本益比只有上市櫃股票才有，興櫃沒有，用第一筆本益比的日期。
+// 本益比從 PER_START 開始抓，第一筆落在那個月就表示更早以前就上市了，回傳 null。
+function listedSince(per) {
+  let d = null;
+  for (const r of per) if (r.date && (d == null || r.date < d)) d = r.date;
+  return d && d.slice(0, 7) > PER_START.slice(0, 7) ? d : null;
+}
+
 function buildFeatures(id, price, divs, rev, per, inst) {
   price = price.filter((p) => p.close > 0).sort((a, b) => (a.date < b.date ? -1 : 1));
+  // 上市前的興櫃行情沒有漲跌幅限制、也買不到上市股的條件，不算進回測
+  const listed = listedSince(per);
+  if (listed) price = price.filter((p) => p.date >= listed);
   const D = price.map((p) => p.date), C = price.map((p) => p.close), V = price.map((p) => p.Trading_Volume || 0);
   // 還原權息：除權息日之前的價格乘上 after/before
   const A = C.slice();
@@ -85,7 +101,7 @@ function buildFeatures(id, price, divs, rev, per, inst) {
     for (let i = 0; i < D.length && D[i] < d.date; i++) A[i] *= f;
   }
   // 還原分割、減資（0050 在 2025-06-18 一拆四就是這種）
-  const { S, events: splits } = splitFactors(price, new Set(divs.map((d) => d.date)));
+  const { S, events: splits } = splitFactors(price, new Set(divs.map((d) => d.date)), listed ? 4 : 0);
   for (let i = 0; i < A.length; i++) A[i] *= S[i];
   const revMap = new Map(rev.map((r) => [`${r.revenue_year}-${String(r.revenue_month).padStart(2, '0')}`, r.revenue]));
   per.sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -140,7 +156,16 @@ function buildFeatures(id, price, divs, rev, per, inst) {
   // 最近 130 個交易日給每日趨勢用：不還原除權息（和證交所每日收盤一致），但分割要還原，不然均線會斷掉
   const k0 = Math.max(0, D.length - 130);
   const seed = D.slice(k0).map((d, k) => [d, Math.round(C[k0 + k] * S[k0 + k] * 100) / 100, V[k0 + k]]);
-  return { months: out, seed, splits };
+  return { months: out, seed, splits, listed };
+}
+
+// v2：拿掉上市前的興櫃行情、上市後前 5 天不判斷分割。
+// 舊版檔案裡有分割紀錄、或開頭幾個月還沒有本益比（上市前）的，要重抓
+const HIST_V = 2;
+function outdated(h) {
+  if ((h.v || 1) >= HIST_V) return false;
+  const ms = Object.values(h.months || {});
+  return (h.splits?.length > 0) || (ms.length > 0 && ms[0].pe == null && ms.some((x) => x.pe != null));
 }
 
 async function main() {
@@ -151,18 +176,18 @@ async function main() {
   for (const id of uni) {
     const file = `hist/${id}.json`;
     const old = readJSON(file, null);
-    if (old && Date.now() - new Date(old.fetched).getTime() < 25 * 86400000) { skipped++; continue; }
+    if (old && Date.now() - new Date(old.fetched).getTime() < 25 * 86400000 && !outdated(old)) { skipped++; continue; }
     if ((Date.now() - t0) / 60000 > MAX_MIN) { log('時間到，先停（下次會接續）'); break; }
     try {
       const isEtf = !isCommon(id);
       const price = await fm('TaiwanStockPrice', id, START);
       const divs = await fm('TaiwanStockDividendResult', id, START);
       const rev = isEtf ? [] : await fm('TaiwanStockMonthRevenue', id, '2017-06-01');
-      const per = isEtf ? [] : await fm('TaiwanStockPER', id, '2018-12-01');
+      const per = isEtf ? [] : await fm('TaiwanStockPER', id, PER_START);
       const inst = isEtf ? [] : await fm('TaiwanStockInstitutionalInvestorsBuySell', id, '2018-10-01');
       if (!price.length) { log('沒有股價', id); continue; }
       const f = buildFeatures(id, price, divs, rev, per, inst);
-      writeJSON(file, { id, fetched: new Date().toISOString(), ...f });
+      writeJSON(file, { id, v: HIST_V, fetched: new Date().toISOString(), ...f });
       done++;
       log('完成', id, `${done + skipped}/${uni.length}`);
     } catch (e) { log('失敗', id, e.message); }
