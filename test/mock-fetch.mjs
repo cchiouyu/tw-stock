@@ -5,6 +5,13 @@ let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 21474836
 const bdays = []; for (let d = new Date('2018-06-01'); d <= new Date('2026-12-18'); d = new Date(+d + 86400000)) { const w = d.getUTCDay(); if (w && w < 6) bdays.push(d.toISOString().slice(0, 10)); }
 const series = {};
 for (const c of [...codes, '0050']) { let p = 50 + rnd() * 200; const drift = (rnd() - 0.45) * 0.002; series[c] = bdays.map((d) => { p *= 1 + drift + (rnd() - 0.5) * 0.04; return { date: d, stock_id: c, close: +p.toFixed(2), Trading_Volume: Math.round(1e6 + rnd() * 5e6) }; }); }
+// 測試還原分割：0050 在 2025-06-18 一拆四、1138 在 2024-09-02 減資（參考價 ×1.25）。spread = 收盤 − 參考價
+const corp = { '0050': ['2025-06-18', 0.25], '1138': ['2024-09-02', 1.25] };
+for (const [c, s] of Object.entries(series)) {
+  const ev = corp[c];
+  if (ev) for (const x of s) if (x.date >= ev[0]) x.close = +(x.close * ev[1]).toFixed(2);
+  s.forEach((x, i) => { const ref = i ? s[i - 1].close * (ev && x.date >= ev[0] && s[i - 1].date < ev[0] ? ev[1] : 1) : x.close; x.spread = +(x.close - ref).toFixed(2); });
+}
 const roc = (iso) => `${+iso.slice(0, 4) - 1911}${iso.slice(5, 7)}${iso.slice(8, 10)}`;
 const last = bdays.at(-1);
 const json = (o) => new Response(JSON.stringify(o), { status: 200 });

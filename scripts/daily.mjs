@@ -109,7 +109,8 @@ async function main() {
     const mg = mgMap.get(code);
     const fl = flows.s[code] || {};
     const sumFlow = (n, k) => { let s = 0, have = 0; for (const d of fDates.slice(-n)) if (fl[d]) { s += fl[d][k]; have++; } return have ? s : null; };
-    const volOnDates = (n) => { const set = new Set(fDates.slice(-n)); let s = 0; for (const x of hist) if (set.has(x[0])) s += x[2] ?? 0; return s || null; };
+    // 收盤歷史還沒累積到 n 天（剛開始用）時，用已有天數的平均量補齊；不然 20 天的買賣超除以 1 天的量，比例會放大 20 倍
+    const volOnDates = (n) => { const want = fDates.slice(-n), set = new Set(want); let s = 0, k = 0; for (const x of hist) if (set.has(x[0])) { s += x[2] ?? 0; k++; } return k && s ? (s / k) * want.length : null; };
     const f = {
       code, name: r.Name?.trim(), ind: rv?.['產業別'] || ep?.['產業別'] || '其他',
       close, chg: num(r.Change), val: num(r.TradeValue), vol: num(r.TradeVolume),

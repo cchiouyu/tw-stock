@@ -52,8 +52,29 @@ function prevMonth(ym, k = 1) {
 }
 
 // 每檔算出每個月底的特徵
+// 股票分割、減資、面額變更：FinMind 的股價沒有還原這些，除權息資料也不含。
+// 台股有 ±10% 漲跌幅限制，相鄰兩天收盤差超過 11% 又不是除權息日，就是參考價被重設了。
+// 參考價 = 收盤 − 漲跌價差（spread），調整倍數 = 參考價 ÷ 前一天收盤。
+// 回傳每一天要乘的倍數（只含分割類，不含除權息）。
+function splitFactors(price, divDates) {
+  const n = price.length, S = new Array(n).fill(1), events = [];
+  for (let i = 1; i < n; i++) {
+    const c0 = price[i - 1].close, c1 = price[i].close;
+    const r = c1 / c0;
+    if (r > 0.89 && r < 1.12) continue;
+    if (divDates.has(price[i].date)) continue;
+    const ref = c1 - (num(price[i].spread) ?? NaN);
+    // spread 不合理（參考價算出來和收盤差超過漲跌幅）就當作那天沒漲跌
+    let f = ref > 0 && Math.abs(c1 / ref - 1) <= 0.105 ? ref / c0 : r;
+    if (Math.abs(f - 1) < 0.11) continue; // 參考價沒變：真的大漲跌（例如新股上市前幾天沒有漲跌幅限制）
+    events.push({ date: price[i].date, f: Math.round(f * 10000) / 10000 });
+    for (let k = 0; k < i; k++) S[k] *= f;
+  }
+  return { S, events };
+}
+
 function buildFeatures(id, price, divs, rev, per, inst) {
-  price.sort((a, b) => (a.date < b.date ? -1 : 1));
+  price = price.filter((p) => p.close > 0).sort((a, b) => (a.date < b.date ? -1 : 1));
   const D = price.map((p) => p.date), C = price.map((p) => p.close), V = price.map((p) => p.Trading_Volume || 0);
   // 還原權息：除權息日之前的價格乘上 after/before
   const A = C.slice();
@@ -63,6 +84,9 @@ function buildFeatures(id, price, divs, rev, per, inst) {
     const f = ap / bp;
     for (let i = 0; i < D.length && D[i] < d.date; i++) A[i] *= f;
   }
+  // 還原分割、減資（0050 在 2025-06-18 一拆四就是這種）
+  const { S, events: splits } = splitFactors(price, new Set(divs.map((d) => d.date)));
+  for (let i = 0; i < A.length; i++) A[i] *= S[i];
   const revMap = new Map(rev.map((r) => [`${r.revenue_year}-${String(r.revenue_month).padStart(2, '0')}`, r.revenue]));
   per.sort((a, b) => (a.date < b.date ? -1 : 1));
   const net = {}; // date → [foreign, trust]
@@ -108,13 +132,15 @@ function buildFeatures(id, price, divs, rev, per, inst) {
       revYoY: r1 != null && r13 ? (r1 / r13 - 1) * 100 : null,
       revYoY3: ok3 && s15 ? (s3 / s15 - 1) * 100 : null,
       revCumYoY: okc && cp ? (cy / cp - 1) * 100 : null,
-      pe: pr ? pr.PER || null : null, pb: pr ? pr.PBR || null : null, dy: pr ? pr.dividend_yield ?? null : null,
+      // 虧損時 FinMind 的 PER 是 0，和每日資料一樣記成 0（評價分數給 0）
+      pe: pr ? (pr.PER > 0 ? pr.PER : 0) : null, pb: pr ? pr.PBR || null : null, dy: pr ? pr.dividend_yield ?? null : null,
       f20: haveInst ? f20 : null, t20: haveInst ? t20 : null, t5: haveInst ? t5 : null, vol20, vol5,
     };
   }
-  // 最近 130 個交易日（未還原）給每日趨勢用
-  const seed = D.slice(-130).map((d, k) => [d, C[C.length - 130 + k] ?? C[k], V[V.length - 130 + k] ?? V[k]]);
-  return { months: out, seed: D.length >= 130 ? seed : D.map((d, k) => [d, C[k], V[k]]) };
+  // 最近 130 個交易日給每日趨勢用：不還原除權息（和證交所每日收盤一致），但分割要還原，不然均線會斷掉
+  const k0 = Math.max(0, D.length - 130);
+  const seed = D.slice(k0).map((d, k) => [d, Math.round(C[k0 + k] * S[k0 + k] * 100) / 100, V[k0 + k]]);
+  return { months: out, seed, splits };
 }
 
 async function main() {
