@@ -368,7 +368,7 @@ function buildBacktest() {
     const n = r.months.length;
     return { id: p.id, cagr: round(r.cagr, 4), mdd: round(r.mdd, 4), win: round(r.winRate, 3), bench: round(r.bench.cagr, 4),
       h1: round(r.halves.first.cagr - r.halves.first.bench, 4), h2: round(r.halves.second.cagr - r.halves.second.bench, 4),
-      empty: r.emptyMonths, months: n, ...(r.emptyMonths >= n ? { noData: true } : {}) };
+      empty: r.emptyMonths, months: n, ...(r.emptyMonths > n / 2 ? { noData: true } : {}) }; // 一半以上的月份選不到股票（多半是資料還沒累積），不算結果
   });
   writeJSON('backtest.json', bt);
   log('回測', use[0]?.m, '~', use.at(-1)?.m, use.length, '個月', rows, '筆', `${(fs.statSync(`${ROOT}/data/backtest.json`).size / 1e6).toFixed(1)}MB`);

@@ -296,7 +296,7 @@ function renderBT() {
   el.innerHTML = `<div class="note">每月底從當時 20 日均成交值前 ${BT.universe} 名的上市櫃普通股（當時的名單，不是今天的）依條件選股、等權持有一個月，期間 ${ms[0]} 到 ${ms[ms.length - 1]}。過去有效不代表以後有效。</div>
   <div class="card scroll"><h3>常用條件比較</h3><div class="muted small">同期 0050 年化 ${pc(pr[0]?.bench)}</div><table><thead><tr><th>條件</th><th>年化</th><th>最大<br>回落</th><th>贏 0050<br>月份</th><th>前半段<br>超額</th><th>後半段<br>超額</th></tr></thead><tbody>
   ${pr.map((r) => { const p = PRESETS.find((x) => x.id === r.id); const both = r.h1 > 0 && r.h2 > 0;
-    return r.noData ? `<tr data-p="${r.id}"><td>${p?.name || r.id}</td><td colspan="5" class="muted">還沒有歷史資料</td></tr>`
+    return r.noData ? `<tr data-p="${r.id}"><td>${p?.name || r.id}</td><td colspan="5" class="muted">歷史資料不足（${r.months - r.empty} / ${r.months} 個月選得到股票）</td></tr>`
       : `<tr data-p="${r.id}"><td>${both ? '★ ' : ''}${p?.name || r.id}</td><td class="${cls(r.cagr)}">${pc(r.cagr)}</td><td>${pc(r.mdd)}</td><td>${fmt(r.win * 100, 0)}%</td><td class="${cls(r.h1)}">${pc(r.h1)}</td><td class="${cls(r.h2)}">${pc(r.h2)}</td></tr>`; }).join('')}
   </tbody></table><p class="muted small">「前半段 / 後半段超額」是把期間切兩半，各自比 0050 年化多賺多少。★ = 兩段都贏，條件比較可能真的有用；只有一段贏，可能只是運氣。點一列可以載入那組條件。</p>
   <p class="muted small">所有組合都預設套用風險排除：融資使用率 > ${dr.maxMargin}%、20 日均成交值 < ${dr.minVal20} 百萬元剔除（董監質押只有最新資料，回測時沒有歷史可用）。集保大戶資料只能免費取得最新一週，${SNAP?.tdccFirst ? `從 ${SNAP.tdccFirst} 起` : ''}每週累積，要累積夠才會有回測結果。</p></div>
@@ -312,7 +312,7 @@ function runBT() {
   const r = runBacktest(BT, { filters: BC.filters, risk: BC.risk, rank: BC.rank, topN: BC.topN, cost: BC.cost / 100 });
   const now = pickNow(BC.filters, BC.risk, BC.rank).slice(0, BC.topN);
   const n = r.months.length;
-  $('#b_out').innerHTML = `<div class="card">${r.emptyMonths >= n ? '<p class="muted">這組條件在回測期間每個月都沒有股票符合（可能是需要的資料還沒有歷史）。</p>' : `<div class="grid2">
+  $('#b_out').innerHTML = `<div class="card">${r.emptyMonths >= n ? '<p class="muted">這組條件在回測期間每個月都沒有股票符合（可能是需要的資料還沒有歷史）。</p>' : `${r.emptyMonths > n / 2 ? `<p class="sig warn">只有 ${n - r.emptyMonths} / ${n} 個月選得到股票，其他月份當作空手，結果參考價值低。</p>` : ''}<div class="grid2">
     <div><div class="muted small">年化報酬</div><b class="${cls(r.cagr)}">${pc(r.cagr)}</b></div><div><div class="muted small">0050 年化</div><b>${pc(r.bench.cagr)}</b></div>
     <div><div class="muted small">最大回落</div><b>${pc(r.mdd)}</b></div><div><div class="muted small">贏 0050 的月份</div><b>${fmt(r.winRate * 100, 0)}%</b></div>
     <div><div class="muted small">前半段（${r.halves.first.from}～）</div><b class="${cls(r.halves.first.cagr - r.halves.first.bench)}">超額 ${pc(r.halves.first.cagr - r.halves.first.bench)}</b></div>
