@@ -201,7 +201,7 @@ function remaining() {
 
 async function main() {
   log('抓資料', START, '~', LAST, `時間上限 ${MAX_MIN} 分鐘`);
-  await Promise.all([marketLane('tw', 1), marketLane('tp', 2), mopsLane(), otherLane()]);
+  await Promise.all([marketLane('tw', 1), marketLane('tp', S.LANES.tp.conc), mopsLane(), otherLane()]);
   saveMeta(true);
   const left = remaining();
   console.log(`REMAINING ${left}`);

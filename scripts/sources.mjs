@@ -9,9 +9,9 @@ import { num, sleep, rocAny } from './util.mjs';
 const UA = 'Mozilla/5.0 tw-stock-checkup';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
-// 每個網站各自限速：gap = 兩次請求開始的最短間隔，conc = 同時最多幾個
+// 每個網站各自限速：gap = 兩次請求開始的最短間隔，conc = 同時最多幾個，timeout = 一次請求最多等多久
 export class Lane {
-  constructor(name, gap, conc = 1) { Object.assign(this, { name, gap, conc, active: 0, next: 0, waiters: [] }); }
+  constructor(name, gap, conc = 1, timeout = 120000) { Object.assign(this, { name, gap, conc, timeout, active: 0, next: 0, waiters: [] }); }
   async run(fn) {
     while (this.active >= this.conc) await new Promise((r) => this.waiters.push(r));
     this.active++;
@@ -25,13 +25,15 @@ export class Lane {
 }
 export const LANES = {
   tw: new Lane('證交所', Number(process.env.TW_GAP_MS ?? 2300)), // 證交所限制每 5 秒最多 3 次
-  tp: new Lane('櫃買', Number(process.env.TP_GAP_MS ?? 1200), 2),
+  // 櫃買大多 1 秒內回，但約四分之一會卡住不回（新舊網址都一樣）：等 15 秒就放棄重試，
+  // 同時多開幾個，卡住幾個也不會整條停住；兩次請求的最短間隔不變，所以不會抓得比較兇
+  tp: new Lane('櫃買', Number(process.env.TP_GAP_MS ?? 1200), Number(process.env.TP_CONC ?? 6), 15000),
   mops: new Lane('公開資訊觀測站', Number(process.env.MOPS_GAP_MS ?? 4500)),
   other: new Lane('其他', 1000),
 };
 
 // 抓網址。被擋（回 HTML、429）就等久一點再試
-async function get(lane, url, { body, tries = 4, timeout = 120000, raw = false } = {}) {
+async function get(lane, url, { body, tries = 4, timeout = lane.timeout, raw = false } = {}) {
   let last;
   for (let i = 0; i < tries; i++) {
     try {
@@ -199,7 +201,7 @@ export async function tpExtra(iso) {
   return out;
 }
 export async function tpExRight(from, to) {
-  const j = await get(LANES.tp, `https://www.tpex.org.tw/www/zh-tw/bulletin/exDailyQ?startDate=${slash(from)}&endDate=${slash(to)}&response=json`);
+  const j = await get(LANES.tp, `https://www.tpex.org.tw/www/zh-tw/bulletin/exDailyQ?startDate=${slash(from)}&endDate=${slash(to)}&response=json`, { timeout: 120000 }); // 一整年，比較慢
   const out = {};
   const t = (j.tables || [])[0];
   if (!t) return out;
