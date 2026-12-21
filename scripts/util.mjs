@@ -8,10 +8,14 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, process.env.GAP_MS
 export function readJSON(file, fallback) {
   try { return JSON.parse(fs.readFileSync(path.join(DATA, file), 'utf8')); } catch { return fallback; }
 }
-export function writeJSON(file, obj) {
-  const p = path.join(DATA, file);
+// 先寫暫存檔再改名：中途被中斷也不會留下寫一半的檔案（不然會被當成已經抓過）
+function writeAtomic(p, data) {
   fs.mkdirSync(path.dirname(p), { recursive: true });
-  fs.writeFileSync(p, JSON.stringify(obj));
+  fs.writeFileSync(`${p}.tmp`, data);
+  fs.renameSync(`${p}.tmp`, p);
+}
+export function writeJSON(file, obj) {
+  writeAtomic(path.join(DATA, file), JSON.stringify(obj));
 }
 
 // 數字字串轉數字："1,234" "-0.18" "--" ""
@@ -43,9 +47,7 @@ export function readGz(file, fallback = null) {
   try { return JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(DATA, file))).toString('utf8')); } catch { return fallback; }
 }
 export function writeGz(file, obj) {
-  const p = path.join(DATA, file);
-  fs.mkdirSync(path.dirname(p), { recursive: true });
-  fs.writeFileSync(p, zlib.gzipSync(JSON.stringify(obj), { level: 9 }));
+  writeAtomic(path.join(DATA, file), zlib.gzipSync(JSON.stringify(obj), { level: 9 }));
 }
 export const exists = (file) => fs.existsSync(path.join(DATA, file));
 export const listDir = (dir) => { try { return fs.readdirSync(path.join(DATA, dir)); } catch { return []; } };
