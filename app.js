@@ -8,20 +8,45 @@ const pctS = (x, d = 1) => (x == null || !Number.isFinite(x) ? '—' : `${x > 0 
 const cls = (x) => (x > 0 ? 'up' : x < 0 ? 'down' : '');
 const sCls = (s) => (s == null ? '' : s >= 65 ? 's-hi' : s >= 45 ? 's-mid' : 's-lo');
 
-let SNAP = null, BT = null, BT_LOADED = false, MAP = new Map();
+let SNAP = null, BT = null, BT_LOADED = false, MAP = new Map(), NEWS = null;
 const LS = 'tw-stock-holdings-v1';
 const loadHold = () => { try { return JSON.parse(localStorage.getItem(LS)) || []; } catch { return []; } };
 const saveHold = (h) => localStorage.setItem(LS, JSON.stringify(h));
+
+// ---------- 重大訊息提醒（只提醒，不算進分數、不進回測）----------
+const NLS = 'tw-stock-news-days', NEWS_OPTS = [1, 3, 7, 14, 30];
+const newsDays = () => { const v = Number(localStorage.getItem(NLS)); return NEWS_OPTS.includes(v) ? v : 7; };
+const addDaysISO = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+function recentNews(code) {
+  const a = NEWS?.s?.[code];
+  if (!a) return [];
+  const from = addDaysISO(NEWS.asOf, -(newsDays() - 1)); // 含資料最新那天，往前算 N 天
+  return a.filter((x) => x[0] >= from);
+}
+function newsBadge(code) {
+  const n = recentNews(code).length;
+  return n ? `<span class="nb" data-detail="${esc(code)}" title="最近 ${newsDays()} 天有 ${n} 則重大訊息">重訊 ${n}</span>` : '';
+}
+function newsDaysSelect(id) {
+  if (!NEWS) return '';
+  return `<label class="nsel">最近 <select id="${id}">${NEWS_OPTS.map((d) => `<option value="${d}" ${d === newsDays() ? 'selected' : ''}>${d}</option>`).join('')}</select> 天有重大訊息的股票標「重訊」</label>`;
+}
+function bindNewsDays(id) {
+  const el = $(`#${id}`);
+  if (el) el.onchange = () => { localStorage.setItem(NLS, el.value); renderHold(); renderScreen(); };
+}
 
 // ---------- 啟動 ----------
 async function init() {
   if (!localStorage.getItem('tw-stock-welcome')) $('#welcome').showModal();
   $('#welcomeOk').onclick = () => { localStorage.setItem('tw-stock-welcome', '1'); $('#welcome').close(); };
   document.querySelectorAll('.tabs button').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
+  const newsP = fetch(`data/news.json?t=${Date.now()}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   try {
     SNAP = await (await fetch(`data/snapshot.json?t=${Date.now()}`)).json();
     MAP = new Map(SNAP.rows.map((r) => [r.c, r]));
   } catch { SNAP = null; }
+  NEWS = await newsP;
   renderHeader();
   renderHold();
   renderScreen();
@@ -106,6 +131,7 @@ function renderHold() {
   if (hold.length) {
     html += `<div class="card row"><div><div class="muted small">持股市值</div><b>${Math.round(total).toLocaleString()}</b></div><div class="sp"></div><div><div class="muted small">未實現損益</div><b class="${cls(total - costTotal)}">${Math.round(total - costTotal).toLocaleString()}（${pctS(costTotal ? (total / costTotal - 1) * 100 : null)}）</b></div></div>`;
   }
+  if (hold.length && NEWS) html += `<div class="muted small" style="margin:0 2px 8px">${newsDaysSelect('h_nd')}</div>`;
   hold.forEach((h, i) => {
     const r = MAP.get(h.code);
     const w = total ? vals[i] / total : 0;
@@ -113,7 +139,7 @@ function renderHold() {
     const v = verdict(r, sig);
     const pl = r && h.cost ? (r.p / h.cost - 1) * 100 : null;
     html += `<div class="card">
-      <div class="row">${scoreBadge(r?.s)}<div><b>${esc(h.code)} ${esc(r?.n || '')}</b><div class="muted small">${r ? `${r.p}${r.ch != null ? `（${r.ch > 0 ? '+' : ''}${r.ch}）` : ''}` : ''}　成本 ${h.cost ?? '—'}　${h.shares ?? 0} 股</div></div><div class="sp"></div><b class="${cls(pl)}">${pctS(pl)}</b></div>
+      <div class="row">${scoreBadge(r?.s)}<div><b>${esc(h.code)} ${esc(r?.n || '')}</b>${newsBadge(h.code)}<div class="muted small">${r ? `${r.p}${r.ch != null ? `（${r.ch > 0 ? '+' : ''}${r.ch}）` : ''}` : ''}　成本 ${h.cost ?? '—'}　${h.shares ?? 0} 股</div></div><div class="sp"></div><b class="${cls(pl)}">${pctS(pl)}</b></div>
       <div class="verdict sig ${v.l}" style="margin-top:8px">${v.t}</div>
       <div>${sig.map((s) => `<span class="sig ${s.l}">${esc(s.t)}</span>`).join('')}</div>
       ${r ? dimBars(r.d) : ''}
@@ -128,6 +154,7 @@ function renderHold() {
   el.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => { const h = loadHold(); if (!confirm(`刪除 ${h[b.dataset.del].code}？`)) return; h.splice(b.dataset.del, 1); saveHold(h); renderHold(); }));
   el.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => { renderHold(); fillForm(loadHold()[b.dataset.edit], b.dataset.edit); }));
   el.querySelectorAll('[data-detail]').forEach((b) => (b.onclick = () => showDetail(b.dataset.detail)));
+  bindNewsDays('h_nd');
   $('#hsave').onclick = saveForm;
   $('#himport').onclick = () => { try { const a = JSON.parse($('#hjson').value); if (!Array.isArray(a)) throw 0; saveHold(a); renderHold(); } catch { alert('格式不對'); } };
   $('#hcode').oninput = () => { const r = MAP.get($('#hcode').value.trim()); $('#hname').textContent = r ? r.n : ''; };
@@ -174,6 +201,7 @@ function showDetail(code) {
   const lots = (x) => (x == null ? '—' : `${x.toLocaleString()} 張`);
   d.innerHTML = `<div class="row">${scoreBadge(r.s)}<div><b>${r.c} ${esc(r.n)}</b><div class="muted small">${mkName}・${esc(r.i)}　收盤 ${r.p}</div></div><div class="sp"></div><button class="btn" id="dclose">關閉</button></div>
   ${dimBars(r.d)}
+  ${newsSection(code)}
   <h3>營收（${esc(r.rmo || SNAP.revMonth || '')}）</h3><div class="kv"><b>月營收年增</b><span>${pctS(r.ry)}（同業中位數 ${pctS(r.iry)}）</span><b>近 3 個月年增</b><span>${pctS(r.ry3)}</span><b>月營收月增</b><span>${pctS(r.rm)}</span><b>今年累計年增</b><span>${pctS(r.rc)}</span>
   <b>12 個月新高</b><span>${yn(r.rh, '是', '不是')}</span><b>連續年增</b><span>${r.rs != null ? `${r.rs} 個月` : '—'}</span></div>
   <h3>獲利品質（${esc(r.eq || '—')} 單季）</h3><div class="kv"><b>毛利率</b><span>${fmt(r.gm)}%（比去年同季 ${pp(r.gmy)}）</span><b>營業利益率</b><span>${fmt(r.om)}%（比去年同季 ${pp(r.omy)}）</span>
@@ -187,6 +215,14 @@ function showDetail(code) {
   <p class="muted small">股價相關的均線、漲跌、52 週高點都已還原除權息。分數只依公開資料和固定規則計算，不是投資建議。</p>`;
   d.showModal();
   $('#dclose').onclick = () => d.close();
+}
+
+function newsSection(code) {
+  if (!NEWS) return '';
+  const n = newsDays(), a = recentNews(code);
+  const list = a.length ? `<ul class="news">${a.map(([d, t, title]) => `<li><span class="muted small">${d.slice(5).replace('-', '/')} ${t}</span>　${esc(title)}</li>`).join('')}</ul>`
+    : `<p class="muted small">最近 ${n} 天沒有重大訊息。</p>`;
+  return `<h3>重大訊息（最近 ${n} 天，到 ${NEWS.asOf.slice(5).replace('-', '/')}）</h3>${list}<p class="muted small">只做提醒，不算進分數。完整內容請到公開資訊觀測站查詢。</p>`;
 }
 
 // ---------- 條件（選股、回測共用）----------
@@ -272,11 +308,13 @@ function renderScreen() {
   const [xh, xv] = extraCol(SC.filters, SC.rank);
   const riskTxt = SC.risk.on ? `已套用風險排除（融資使用率 > ${SC.risk.maxMargin ?? '不限'}%、董監質押 > ${SC.risk.maxPledge ?? '不限'}%、20 日均成交值 < ${SC.risk.minVal20 ?? 0} 百萬元剔除）` : '沒有套用風險排除';
   $('#s_out').innerHTML = `<div class="muted small">符合 ${list.length} 檔${list.length > 50 ? '，列出前 50' : ''}。${riskTxt}。點一列看細節。</div>
+  ${NEWS ? `<div class="muted small" style="margin-top:4px">${newsDaysSelect('s_nd')}</div>` : ''}
   <div class="card scroll"><table><thead><tr><th>股票</th><th>總分</th><th>營收<br>年增</th><th>本益比<br>/同業</th><th>距<br>季線</th><th>${xh}</th></tr></thead><tbody>
-  ${top.map(({ r }) => `<tr data-c="${r.c}"><td>${r.c} ${esc(r.n)}<div class="muted small">${r.mk === 'tp' ? '上櫃・' : ''}${esc(r.i)}</div></td><td><b>${r.s ?? '—'}</b></td><td class="${cls(r.ry)}">${pctS(r.ry, 0)}</td><td>${r.pe > 0 ? r.pe : '虧損'} / ${r.pr != null ? fmt(r.pr, 2) : '—'}</td><td class="${cls(r.g60)}">${pctS(r.g60, 0)}</td><td>${xv(r)}</td></tr>`).join('')}
+  ${top.map(({ r }) => `<tr data-c="${r.c}"><td>${r.c} ${esc(r.n)}<div class="muted small">${r.mk === 'tp' ? '上櫃・' : ''}${esc(r.i)}${newsBadge(r.c)}</div></td><td><b>${r.s ?? '—'}</b></td><td class="${cls(r.ry)}">${pctS(r.ry, 0)}</td><td>${r.pe > 0 ? r.pe : '虧損'} / ${r.pr != null ? fmt(r.pr, 2) : '—'}</td><td class="${cls(r.g60)}">${pctS(r.g60, 0)}</td><td>${xv(r)}</td></tr>`).join('')}
   </tbody></table>${top.length ? '' : '<div class="empty">沒有符合的股票，放寬一點條件試試。</div>'}</div>
   <p class="muted small">名單是條件篩選的結果，不是推薦買進。缺資料的股票只有在勾了需要那項資料的條件時才會被排除。</p>`;
   $('#s_out').querySelectorAll('tr[data-c]').forEach((tr) => (tr.onclick = () => showDetail(tr.dataset.c)));
+  bindNewsDays('s_nd');
 }
 
 // ---------- 回測 ----------
@@ -356,6 +394,7 @@ function renderAbout() {
   <li>每日行情、三大法人、本益比、融資融券、除權息和減資參考價：臺灣證券交易所（上市）、證券櫃檯買賣中心（上櫃）的每日全部股票資料。</li>
   <li>月營收、季報（綜合損益表、資產負債表）：公開資訊觀測站彙總表。</li>
   <li>千張大戶：臺灣集中保管結算所股權分散表（每週）。董監持股質押：證交所、櫃買中心開放資料（每月）。</li>
+  <li>重大訊息：公開資訊觀測站每日重大訊息（上市、上櫃），保留最近 30 天。「持股健檢」和「選股」名單上，最近 N 天（預設 7 天，可以改）有公告的股票會標「重訊」，細節裡列出公告日期和標題。<b>只做提醒，不算進分數，也不放進回測。</b></li>
   <li>每個交易日晚上自動更新，只補當天的資料；已經抓過的日期不會重抓。全部是免費公開資料。</li></ul></div>
   <div class="card"><h3>回測要注意</h3><ul>
   <li>回測範圍是每個月底「當時」20 日均成交值前 500 名的上市櫃普通股，包含後來下市的公司，避免只挑今天還活著的大公司（倖存者偏差）。</li>

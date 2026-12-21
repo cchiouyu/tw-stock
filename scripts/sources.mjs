@@ -278,6 +278,29 @@ export async function mopsQuarter(year, q) {
   return out;
 }
 
+// 每日重大訊息（t05st02）：[代號, 市場, 發言日期, 發言時間, 主旨]，只留上市（sii）、上櫃（otc）
+// 某一天的頁面也包含前一天 17:30 以後的訊息，所以相鄰兩天會重複，合併時要去掉
+const ent = (s) => String(s ?? '').replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
+export async function mopsNews(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const body = `encodeURIComponent=1&step=1&step00=0&firstin=1&off=1&TYPEK=all&year=${y - 1911}&month=${m}&day=${d}`;
+  const html = decode(await get(LANES.mops, 'https://mopsov.twse.com.tw/mops/web/ajax_t05st02', { body, raw: true }));
+  if (/查無.*重大訊息/.test(html)) return [];
+  if (!/pgname' value='t05st02'/.test(html)) { const e = new Error(`不是重大訊息頁面：${html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 80)}`); e.block = true; throw e; }
+  const out = [];
+  for (const [, kind, form] of html.matchAll(/<form[^>]*name='(sii|otc)_fm\d+'[^>]*>([\s\S]*?)<\/form>/g)) {
+    const f = {}; // 欄位 hN0 名稱、hN1 代號、hN2 日期、hN3 時間、hN4 主旨（N 是第幾則）
+    for (const [, k, v] of form.matchAll(/name='h\d*(\d)' value='([^']*)'/g)) f[k] = v;
+    const c = (f[1] || '').trim(), dt = (f[2] || '').trim(), tm = (f[3] || '').trim().padStart(6, '0');
+    if (!keep(c) || c === '0050' || !/^\d{8}$/.test(dt)) continue;
+    // 主旨會被斷行：英文字中間補空白，中文直接接起來
+    const title = ent(f[4]).replace(/([\x21-\x7e])[ \t]*\r?\n[ \t]*(?=[\x21-\x7e])/g, '$1 ').replace(/\s*\r?\n\s*/g, '').replace(/\s+/g, ' ').trim();
+    out.push([c, kind === 'sii' ? 'tw' : 'tp', `${dt.slice(0, 4)}-${dt.slice(4, 6)}-${dt.slice(6, 8)}`, `${tm.slice(0, 2)}:${tm.slice(2, 4)}`, title]);
+  }
+  return out;
+}
+
 // ---------------- 集保、董監質押 ----------------
 // 集保股權分散表最新一週：{ date, s: { code: 千張以上大戶持股比例% } }
 export async function tdccHolders() {

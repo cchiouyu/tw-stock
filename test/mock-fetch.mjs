@@ -97,6 +97,20 @@ function tdccWeek() {
   const wk = Math.floor(t / 604800000) % 100;
   return { d: new Date(t).toISOString().slice(0, 10), rows: [...TW, ...TP].map((c) => [c, +(30 + (+c % 40) + (+c % 2 ? -0.1 : 0.1) * wk).toFixed(2)]) };
 }
+// 重大訊息：每天幾則（週日沒有）；17:30 以後的也會出現在隔天的頁面；今天的頁面只到 18:00（還沒過完）。6999 是興櫃，要被排除
+const NEWS_T = ['公告本公司董事會決議發放現金股利', '代子公司ABC Holding\nCo., Ltd.公告取得機器設備', '公告本公司11月營收\n&amp;獲利說明', '澄清媒體報導'];
+function newsOn(d) {
+  if (new Date(d).getUTCDay() === 0) return [];
+  const di = Math.floor(Date.parse(d) / 864e5), out = [];
+  for (const c of [...TW, ...TP, '6999']) {
+    const k = (+c + di * 13) % 17;
+    if (k > 1 && c !== '6999') continue;
+    out.push([c === '6999' ? 'rotc' : TW.includes(c) ? 'sii' : 'otc', c, d, k === 0 ? '14:05:00' : '19:30:00', NEWS_T[(+c + di) % 4]]);
+  }
+  return out;
+}
+const newsPage = (d) => [...newsOn(addD(d, -1)).filter((x) => x[3] >= '17:30'), ...newsOn(d).filter((x) => d !== TODAY || x[3] < '18:00')];
+const addD = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 const table = (H, rows) => `<table class='hasBorder'><tr>${H.map((h) => `<th>${h}</th>`).join('')}</tr>${rows.map((r) => `<tr>${r.map((x) => `<td>${x}</td>`).join('')}</tr>`).join('')}</table>`;
 
 globalThis.fetch = async (u, init = {}) => {
@@ -188,6 +202,14 @@ globalThis.fetch = async (u, init = {}) => {
         + table(HF, fin.map((c) => { const o = cumQuarter(c, y, qq); return [c, 'N', ...[o.rev, o.ni * 1.2, o.ni].map(fmtN), o.eps]; })));
     }
     return html(table(['公司代號', '公司名稱', '資產總計', '負債總計', '歸屬於母公司業主之權益合計', '權益總計'], list.map((c) => { const o = cumQuarter(c, y, qq); return [c, 'N', ...[o.eq * 3, o.eq * 2, o.eq, o.eq * 1.05].map(fmtN)]; })));
+  }
+  if (p.endsWith('/ajax_t05st02')) {
+    const b = new URLSearchParams(String(init.body || ''));
+    const d = `${+b.get('year') + 1911}-${b.get('month').padStart(2, '0')}-${b.get('day').padStart(2, '0')}`;
+    const rows = newsPage(d);
+    if (!rows.length) return html(`<center>查無${b.get('year')}/${b.get('month')}/${b.get('day')}之重大訊息資料</center>`);
+    return html(`<table>${rows.map(([mk, c, dd, t, title], i) => `<tr><td>${dd}</td><td><form action='/mops/web/ajax_t05st02' method='post' name='${mk}_fm${i}' id='${mk}_fm${i}'><input type='hidden' name='pgname' value='t05st02'>`
+      + [`N${c}`, c, dd.replace(/-/g, ''), t.replace(/:/g, ''), title, '1', '12', dd.replace(/-/g, ''), '1.事實發生日:\n說明'].map((v, k) => `<input type='hidden' name='h${i}${k}' value='${v}'>`).join('') + `</form></td></tr>`).join('')}</table>`);
   }
   // ---- 集保、董監質押 ----
   if (url.hostname === 'opendata.tdcc.com.tw') {

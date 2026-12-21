@@ -41,6 +41,7 @@ jobs:
             left=${left:-unknown}
             first=${first:-$left}
             node scripts/build.mjs
+            node scripts/build-news.mjs || echo "重大訊息整理失敗，不影響分數"
             git add data
             if ! git diff --cached --quiet; then
               git commit -q -m "更新資料（還剩 $left 項）"

@@ -5,6 +5,7 @@
 //   rev/YYYY-MM.json.gz           月營收（上市+上櫃）     q/YYYY-Qn.json.gz 季報（累計損益、權益）
 //   tdcc/YYYY-MM-DD.json.gz       集保千張大戶比例（每週）  pledge.json 董監質押（最新）
 //   holidays.json                 沒開市的日子              names.json 股票名稱
+//   news/YYYY-MM-DD.json.gz       那天的重大訊息頁面（只做提醒，不算分數、不進回測）
 // 順序：最新的日期先抓，網頁可以先有最近的資料；回測要等全部抓完。
 // 用法：node scripts/fetch.mjs [--minutes 45]   環境變數 START（預設 2018-01-01）、TODAY（測試用）
 import fs from 'node:fs';
@@ -158,8 +159,26 @@ function quarterJobs() {
   }
   return out;
 }
+// 重大訊息：最近 NEWS_DAYS 天每天一頁（週末也有）。那天過完以後抓的才算完整，所以平常只抓今天和昨天
+const NEWS_DAYS = 30;
+const newsFile = (d) => `raw/news/${d}.json.gz`;
+function newsJobs() {
+  const out = [];
+  for (let i = 0; i < NEWS_DAYS; i++) {
+    const d = addDays(TODAY, -i), f = readGz(newsFile(d));
+    if (!f || f.fetched <= d) out.push(d);
+  }
+  return out;
+}
 async function mopsLane() {
   let fails = 0, n = 0;
+  for (const d of newsJobs()) {
+    if (timeUp() || fails >= 5) break;
+    try { const s = await S.mopsNews(d); writeGz(newsFile(d), { fetched: TODAY, s }); n++; fails = 0; }
+    catch (e) { fails++; log('重大訊息', d, '失敗', e.message); }
+  }
+  if (n) log('重大訊息本次', n, '天');
+  fails = 0; // 重大訊息頁面壞了也不影響月營收、季報
   for (const m of revJobs()) {
     if (timeUp() || fails >= 5) break;
     try { const r = await S.mopsRevenue(+m.slice(0, 4), +m.slice(5, 7)); writeGz(`raw/rev/${m}.json.gz`, { fetched: TODAY, ...r }); n++; fails = 0; if (n % 12 === 0) log('月營收已抓到', m); }

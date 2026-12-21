@@ -53,3 +53,9 @@ dialog::backdrop{background:#000a}
 .empty{text-align:center;color:var(--muted);padding:24px 8px}
 svg.chart{width:100%;height:200px;background:#0b1222;border-radius:8px}
 .fh{font-size:13px;color:var(--muted);margin:12px 0 4px;font-weight:600}
+/* 重大訊息提醒 */
+.nb{display:inline-block;font-size:12px;line-height:1.4;padding:1px 6px;border-radius:6px;margin-left:6px;background:#4c1d9566;color:#d8b4fe;white-space:nowrap;cursor:pointer;vertical-align:middle;font-weight:400}
+label.nsel{flex-direction:row;align-items:center;gap:4px;display:inline-flex;flex-wrap:wrap}
+label.nsel select{padding:3px 6px;font-size:14px}
+ul.news{margin:4px 0 6px;padding-left:18px}
+ul.news li{margin:5px 0;line-height:1.45}
