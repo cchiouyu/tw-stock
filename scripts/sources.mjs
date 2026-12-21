@@ -124,18 +124,23 @@ export async function twExtra(iso) {
   }
   return out;
 }
+// 除權息參考價有兩欄：「除權息參考價」假設股東照認購價參加現金增資（新股要幾週後才拿得到，而且要另外繳錢），
+// 「減除股利參考價」只扣現金和股票股利，等於不認購、放棄認購權，也是交易所開盤競價的基準。
+// 用減除股利參考價比較保守：不會在除權當天算出還拿不到的增資獲利（曾經有一天 +62% 的例子），
+// 代價是有現金增資的股票少算認購權的價值（通常 1～3%）。現金增資除權日跌停是用除權息參考價算的，所以可能跌超過 10%。
+const exRefCol = (F) => { const k = field(F, /^減除股利參考價$/); return k >= 0 ? k : field(F, /^除權息參考價$/, 4); };
 // 不比價（X）那天的參考價：除權息、減資恢復買賣、變更面額恢復買賣、ETF 分割四張表合併。{ 'YYYY-MM-DD': { code: ref } }
 export async function twExRight(from, to) {
   const out = {};
   for (const [url, refCol] of [
-    [`https://www.twse.com.tw/rwd/zh/exRight/TWT49U?startDate=${ymd(from)}&endDate=${ymd(to)}&response=json`, /^除權息參考價$/],
-    [`https://www.twse.com.tw/rwd/zh/reducation/TWTAUU?startDate=${ymd(from)}&endDate=${ymd(to)}&response=json`, /^恢復買賣參考價$/],
-    [`https://www.twse.com.tw/rwd/zh/change/TWTB8U?startDate=${ymd(from)}&endDate=${ymd(to)}&response=json`, /^恢復買賣參考價$/],
-    [`https://www.twse.com.tw/rwd/zh/split/TWTCAU?startDate=${ymd(from)}&endDate=${ymd(to)}&response=json`, /^恢復買賣參考價$/], // ETF 分割
+    [`https://www.twse.com.tw/rwd/zh/exRight/TWT49U?startDate=${ymd(from)}&endDate=${ymd(to)}&response=json`, exRefCol],
+    [`https://www.twse.com.tw/rwd/zh/reducation/TWTAUU?startDate=${ymd(from)}&endDate=${ymd(to)}&response=json`, (F) => field(F, /^恢復買賣參考價$/, 4)],
+    [`https://www.twse.com.tw/rwd/zh/change/TWTB8U?startDate=${ymd(from)}&endDate=${ymd(to)}&response=json`, (F) => field(F, /^恢復買賣參考價$/, 4)],
+    [`https://www.twse.com.tw/rwd/zh/split/TWTCAU?startDate=${ymd(from)}&endDate=${ymd(to)}&response=json`, (F) => field(F, /^恢復買賣參考價$/, 5)], // ETF 分割
   ]) {
     const j = await get(LANES.tw, url);
     if (j.stat !== 'OK') continue;
-    const F = j.fields || [], iD = field(F, /^(資料日期|恢復買賣日期)$/, 0), iC = field(F, /^(股票|ETF)代號$/, 1), iR = field(F, refCol, 4);
+    const F = j.fields || [], iD = field(F, /^(資料日期|恢復買賣日期)$/, 0), iC = field(F, /^(股票|ETF)代號$/, 1), iR = refCol(F);
     for (const r of j.data || []) { const d = rocAny(r[iD]), c = String(r[iC]).trim(), ref = num(r[iR]); if (d && keep(c) && ref) (out[d] ||= {})[c] = ref; }
   }
   return out;
@@ -198,7 +203,7 @@ export async function tpExRight(from, to) {
   const out = {};
   const t = (j.tables || [])[0];
   if (!t) return out;
-  const F = t.fields.map((x) => String(x).trim()), iD = field(F, /^除權息日期$/, 0), iC = field(F, /^代號$/, 1), iR = field(F, /^除權息參考價$/, 4);
+  const F = t.fields.map((x) => String(x).trim()), iD = field(F, /^除權息日期$/, 0), iC = field(F, /^代號$/, 1), iR = exRefCol(F);
   for (const r of t.data || []) { const d = rocAny(r[iD]), c = String(r[iC]).trim(), ref = num(r[iR]); if (d && keep(c) && ref) (out[d] ||= {})[c] = ref; }
   return out;
 }

@@ -132,8 +132,9 @@ globalThis.fetch = async (u, init = {}) => {
   }
   if (p.endsWith('/TWT49U')) {
     const a = iso8(q.get('startDate')), b = iso8(q.get('endDate'));
-    return json({ stat: 'OK', fields: ['資料日期', '股票代號', '股票名稱', '除權息前收盤價', '除權息參考價', '權值+息值', '權/息'],
-      data: exTable.tw.filter(([d]) => d >= a && d <= b).map(([d, c, before, ref]) => [`${roc(d)}年${d.slice(5, 7)}月${d.slice(8, 10)}日`, c, 'N', String(before), String(ref), '2', '息']) });
+    // 代號除以 4 整除的同時現金增資：除權息參考價比較低（把認購權算進去），交易和報酬要用減除股利參考價
+    return json({ stat: 'OK', fields: ['資料日期', '股票代號', '股票名稱', '除權息前收盤價', '除權息參考價', '權值+息值', '權/息', '漲停價格', '跌停價格', '開盤競價基準', '減除股利參考價'],
+      data: exTable.tw.filter(([d]) => d >= a && d <= b).map(([d, c, before, ref]) => [`${roc(d)}年${d.slice(5, 7)}月${d.slice(8, 10)}日`, c, 'N', String(before), String(+c % 4 === 0 ? +(ref * 0.7).toFixed(2) : ref), '2', '權息', '', '', String(ref), String(ref)]) });
   }
   if (p.endsWith('/TWTAUU')) {
     const a = iso8(q.get('startDate')), b = iso8(q.get('endDate'));
@@ -163,7 +164,8 @@ globalThis.fetch = async (u, init = {}) => {
   }
   if (p.endsWith('/bulletin/exDailyQ')) {
     const a = isoSlash(q.get('startDate')), b = isoSlash(q.get('endDate'));
-    return json({ tables: [{ fields: ['除權息日期', '代號', '名稱', '除權息前收盤價', '除權息參考價'], data: exTable.tp.filter(([d]) => d >= a && d <= b).map(([d, c, before, ref]) => [rocSlash(d), c, 'N', String(before), String(ref)]) }] });
+    return json({ tables: [{ fields: ['除權息日期', '代號', '名稱', '除權息前收盤價', '除權息參考價', '權值', '息值', '權值+息值', '權/息', '漲停價', '跌停價', '開始交易基準價', '減除股利參考價'],
+      data: exTable.tp.filter(([d]) => d >= a && d <= b).map(([d, c, before, ref]) => [rocSlash(d), c, 'N', String(before), String(+c % 4 === 0 ? +(ref * 0.7).toFixed(2) : ref), '0', '2', '2', '權息', '', '', String(ref), String(ref)]) }] });
   }
   // ---- 公開資訊觀測站 ----
   const m = p.match(/\/nas\/t21\/(sii|otc)\/t21sc03_(\d+)_(\d+)_([01])\.html$/);
