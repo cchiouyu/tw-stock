@@ -124,7 +124,7 @@ function renderHold() {
 function holdForm() {
   return `<div class="card" id="hform"><h3 id="hformTitle">新增持股</h3><input type="hidden" id="hidx">
     <div class="grid2">
-      <label>股票代號 <span id="hname" class="muted"></span><input id="hcode" inputmode="numeric" placeholder="例如 3017"></label>
+      <label><span>股票代號 <span id="hname"></span></span><input id="hcode" inputmode="numeric" placeholder="例如 3017"></label>
       <label>股數<input id="hshares" type="number" inputmode="numeric" placeholder="1000 = 一張"></label>
       <label>平均成本<input id="hcost" type="number" inputmode="decimal" step="any"></label>
       <label>目標價（選填）<input id="htarget" type="number" inputmode="decimal" step="any"></label>
@@ -211,7 +211,7 @@ function renderScreen() {
     .sort((a, b) => key(b.b) - key(a.b));
   const top = list.slice(0, 50);
   $('#s_out').innerHTML = `<div class="muted small">符合 ${list.length} 檔${list.length > 50 ? '，列出前 50' : ''}。點一列看細節。</div>
-  <div class="card scroll"><table><thead><tr><th>股票</th><th>總分</th><th>營收年增</th><th>本益比/同業</th><th>距季線</th><th>投信20日</th></tr></thead><tbody>
+  <div class="card scroll"><table><thead><tr><th>股票</th><th>總分</th><th>營收<br>年增</th><th>本益比<br>/同業</th><th>距<br>季線</th><th>投信<br>20 日</th></tr></thead><tbody>
   ${top.map(({ r }) => `<tr data-c="${r.c}"><td>${r.c} ${esc(r.n)}<div class="muted small">${esc(r.i)}</div></td><td><b>${r.s ?? '—'}</b></td><td class="${cls(r.ry)}">${pctS(r.ry, 0)}</td><td>${r.pe > 0 ? r.pe : '虧損'} / ${r.pr != null ? fmt(r.pr, 2) : '—'}</td><td class="${cls(r.g60)}">${pctS(r.g60, 0)}</td><td class="${cls(r.tr)}">${pctS(r.tr, 2)}</td></tr>`).join('')}
   </tbody></table>${top.length ? '' : '<div class="empty">沒有符合的股票，放寬一點條件試試。</div>'}</div>
   <p class="muted small">名單是條件篩選的結果，不是推薦買進。成交值門檻是為了排除很難買賣的冷門股。</p>`;
@@ -227,8 +227,8 @@ function renderBT() {
   const ms = BT.months.filter((m) => (BT.data[m] || []).some((a) => a[1] != null));
   const pr = BT.presetResults || [];
   el.innerHTML = `<div class="note">用 ${BT.stocks} 檔股票（${esc(BT.rule)}）在 ${ms[0]} 到 ${ms[ms.length - 1]} 每月底依條件選股、等權持有一個月。過去有效不代表以後有效。</div>
-  <div class="card scroll"><h3>常用條件比較</h3><table><thead><tr><th>條件</th><th>年化</th><th>0050 年化</th><th>最大回落</th><th>贏 0050 的月份</th><th>前半段超額</th><th>後半段超額</th></tr></thead><tbody>
-  ${pr.map((r) => { const p = PRESETS.find((x) => x.id === r.id); return `<tr data-p="${r.id}"><td>${p?.name || r.id}</td><td class="${cls(r.cagr)}">${pc(r.cagr)}</td><td>${pc(r.bench)}</td><td>${pc(r.mdd)}</td><td>${fmt(r.win * 100, 0)}%</td><td class="${cls(r.h1)}">${pc(r.h1)}</td><td class="${cls(r.h2)}">${pc(r.h2)}</td></tr>`; }).join('')}
+  <div class="card scroll"><h3>常用條件比較</h3><div class="muted small">同期 0050 年化 ${pc(pr[0]?.bench)}</div><table><thead><tr><th>條件</th><th>年化</th><th>最大<br>回落</th><th>贏 0050<br>月份</th><th>前半段<br>超額</th><th>後半段<br>超額</th></tr></thead><tbody>
+  ${pr.map((r) => { const p = PRESETS.find((x) => x.id === r.id); return `<tr data-p="${r.id}"><td>${p?.name || r.id}</td><td class="${cls(r.cagr)}">${pc(r.cagr)}</td><td>${pc(r.mdd)}</td><td>${fmt(r.win * 100, 0)}%</td><td class="${cls(r.h1)}">${pc(r.h1)}</td><td class="${cls(r.h2)}">${pc(r.h2)}</td></tr>`; }).join('')}
   </tbody></table><p class="muted small">「前半段 / 後半段超額」是把期間切兩半，各自比 0050 多賺多少。兩段都贏，條件比較可能是真的有用；只有一段贏，可能只是運氣。點一列可以載入那組條件。</p></div>
   <div class="card"><h3>自訂回測</h3>${filterControls(BC.filters, 'b_')}
   <div class="grid2" style="margin-top:6px"><label>排序<span>${rankSelect('b_rank', BC.rank)}</span></label><label>每月持有幾檔<input type="number" id="b_topN" value="${BC.topN}"></label>

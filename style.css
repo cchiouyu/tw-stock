@@ -21,7 +21,7 @@ label.ck{flex-direction:row;align-items:center;gap:6px;color:var(--text);font-si
 button{font:inherit}
 .btn,.primary{border:1px solid var(--line);background:#0b1222;color:var(--text);border-radius:8px;padding:8px 12px}
 .primary{background:var(--accent);border-color:var(--accent);color:#04202e;font-weight:600}
-.chip{border:1px solid var(--line);background:none;color:var(--text);border-radius:999px;padding:5px 11px;font-size:13px;margin:3px 4px 3px 0}
+.chip{display:inline-block;white-space:nowrap;border:1px solid var(--line);background:none;color:var(--text);border-radius:999px;padding:5px 11px;font-size:13px;margin:3px 4px 3px 0}
 .chip.on{background:var(--accent);color:#04202e;border-color:var(--accent)}
 .score{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:50%;font-weight:700;font-size:17px;border:3px solid var(--line)}
 .s-hi{border-color:var(--good)}.s-mid{border-color:var(--warn)}.s-lo{border-color:var(--bad)}
@@ -36,7 +36,13 @@ th,td{padding:7px 4px;border-bottom:1px solid var(--line);text-align:right;white
 th:first-child,td:first-child{text-align:left}
 tbody tr{cursor:pointer}
 .scroll{overflow-x:auto}
+/* 手機上表格可以左右滑，第一欄（股票、條件名稱）固定在左邊 */
+.scroll th:first-child,.scroll td:first-child{position:sticky;left:0;background:var(--card);z-index:1;white-space:normal;min-width:6.5em;max-width:9em}
+th{vertical-align:bottom;line-height:1.25}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+/* 不加這兩行，輸入框的預設寬度會把整頁撐寬，手機會縮小顯示 */
+.grid2>*{min-width:0}
+.grid2 input,.grid2 select{width:100%}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:13px}
 .kv b{font-weight:500;color:var(--muted)}
 dialog{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:14px;max-width:560px;width:calc(100% - 24px);padding:16px}
