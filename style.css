@@ -36,8 +36,9 @@ th,td{padding:7px 4px;border-bottom:1px solid var(--line);text-align:right;white
 th:first-child,td:first-child{text-align:left}
 tbody tr{cursor:pointer}
 .scroll{overflow-x:auto}
-/* 手機上表格可以左右滑，第一欄（股票、條件名稱）固定在左邊 */
-.scroll th:first-child,.scroll td:first-child{position:sticky;left:0;background:var(--card);z-index:1;white-space:normal;min-width:6.5em;max-width:9em}
+/* 手機上表格可以左右滑，第一欄（股票、條件名稱）固定在左邊；iPhone 寬度（390）剛好放得下不用滑 */
+.scroll th,.scroll td{padding:7px 3px}
+.scroll th:first-child,.scroll td:first-child{position:sticky;left:0;background:var(--card);z-index:1;white-space:normal;min-width:5em;max-width:9em}
 th{vertical-align:bottom;line-height:1.25}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 /* 不加這兩行，輸入框的預設寬度會把整頁撐寬，手機會縮小顯示 */
