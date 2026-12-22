@@ -44,7 +44,7 @@ async function init() {
   const newsP = fetch(`data/news.json?t=${Date.now()}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   try {
     SNAP = await (await fetch(`data/snapshot.json?t=${Date.now()}`)).json();
-    MAP = new Map(SNAP.rows.map((r) => [r.c, r]));
+    MAP = new Map([...SNAP.rows, ...(SNAP.etfs || [])].map((r) => [r.c, r])); // ETF 只給持股和細節頁查，不進選股
   } catch { SNAP = null; }
   NEWS = await newsP;
   renderHeader();
@@ -84,7 +84,7 @@ function dimBars(d) {
 // ---------- 持股健檢 ----------
 function signals(r, h, weight) {
   const out = [];
-  if (!r) return [{ t: '找不到這檔的資料（只有上市櫃普通股）', l: 'warn' }];
+  if (!r) return [{ t: '找不到這檔的資料（只有上市櫃普通股和 0050）', l: 'warn' }];
   const add = (t, l) => out.push({ t, l });
   if (h.stop && h.cost && r.p <= h.cost * (1 - h.stop / 100)) add(`已到你設的停損（成本下跌 ${h.stop}%）`, 'bad');
   if (h.target) {
@@ -108,8 +108,8 @@ function signals(r, h, weight) {
   if (r.pl != null && r.pl > DEFAULT_RISK.maxPledge) add(`董監持股質押 ${fmt(r.pl)}%，偏高`, 'warn');
   if (r.v20 != null && r.v20 < DEFAULT_RISK.minVal20) add(`20 日均成交值只有 ${fmt(r.v20)} 百萬元，不好買賣`, 'warn');
   if (r.bs != null && r.bs >= 3) add(`千張大戶持股連 ${r.bs} 週增加`, 'good');
-  if (r.pe == null || r.pe <= 0) add('近四季沒有獲利或沒有本益比', 'warn');
-  if (weight > 0.3) add(`占持股 ${fmt(weight * 100, 0)}%，部位集中`, 'warn');
+  if (!r.etf && (r.pe == null || r.pe <= 0)) add('近四季沒有獲利或沒有本益比', 'warn');
+  if (weight > 0.3 && !r.etf) add(`占持股 ${fmt(weight * 100, 0)}%，部位集中`, 'warn'); // 0050 本身就分散
   return out;
 }
 function verdict(r, sig) {
@@ -142,7 +142,7 @@ function renderHold() {
       <div class="row">${scoreBadge(r?.s)}<div><b>${esc(h.code)} ${esc(r?.n || '')}</b>${newsBadge(h.code)}<div class="muted small">${r ? `${r.p}${r.ch != null ? `（${r.ch > 0 ? '+' : ''}${r.ch}）` : ''}` : ''}　成本 ${h.cost ?? '—'}　${h.shares ?? 0} 股</div></div><div class="sp"></div><b class="${cls(pl)}">${pctS(pl)}</b></div>
       <div class="verdict sig ${v.l}" style="margin-top:8px">${v.t}</div>
       <div>${sig.map((s) => `<span class="sig ${s.l}">${esc(s.t)}</span>`).join('')}</div>
-      ${r ? dimBars(r.d) : ''}
+      ${r?.etf ? '<div class="muted small" style="margin-top:6px">ETF 不打分數，只看股價趨勢和法人買賣。</div>' : r ? dimBars(r.d) : ''}
       ${h.note ? `<div class="note">買進理由：${esc(h.note)}</div>` : ''}
       <div class="row" style="margin-top:8px"><button class="btn" data-detail="${esc(h.code)}">看細節</button><button class="btn" data-edit="${i}">編輯</button><div class="sp"></div><button class="btn" data-del="${i}">刪除</button></div>
     </div>`;
@@ -196,6 +196,7 @@ function showDetail(code) {
   const r = MAP.get(code);
   const d = $('#detail');
   if (!r) { d.innerHTML = `<p>找不到 ${esc(code)} 的資料。</p><button class="btn" onclick="this.closest('dialog').close()">關閉</button>`; d.showModal(); return; }
+  if (r.etf) return showEtf(r, d);
   const mkName = r.mk === 'tp' ? '上櫃' : '上市';
   const pp = (x) => (x == null ? '—' : `${x > 0 ? '+' : ''}${x.toFixed(1)} 個百分點`);
   const lots = (x) => (x == null ? '—' : `${x.toLocaleString()} 張`);
@@ -223,6 +224,20 @@ function newsSection(code) {
   const list = a.length ? `<ul class="news">${a.map(([d, t, title]) => `<li><span class="muted small">${d.slice(5).replace('-', '/')} ${t}</span>　${esc(title)}</li>`).join('')}</ul>`
     : `<p class="muted small">最近 ${n} 天沒有重大訊息。</p>`;
   return `<h3>重大訊息（最近 ${n} 天，到 ${NEWS.asOf.slice(5).replace('-', '/')}）</h3>${list}<p class="muted small">只做提醒，不算進分數。完整內容請到公開資訊觀測站查詢。</p>`;
+}
+
+// ETF：只有股價趨勢和法人，沒有營收、財報、分數
+function showEtf(r, d) {
+  const lots = (x) => (x == null ? '—' : `${x.toLocaleString()} 張`);
+  d.innerHTML = `<div class="row">${scoreBadge(null)}<div><b>${r.c} ${esc(r.n)}</b><div class="muted small">上市・ETF　收盤 ${r.p}</div></div><div class="sp"></div><button class="btn" id="dclose">關閉</button></div>
+  <p class="muted small">ETF 沒有營收和財報，不打分數，也不會出現在選股名單裡。</p>
+  <h3>趨勢和股價位置</h3><div class="kv"><b>月線 / 季線 / 年線</b><span>${r.m20 ?? '—'} / ${r.m60 ?? '—'} / ${r.m240 ?? '—'}</span><b>距季線 / 年線</b><span><span class="${cls(r.g60)}">${pctS(r.g60)}</span> / <span class="${cls(r.g240)}">${pctS(r.g240)}</span></span>
+  <b>20 日 / 60 日漲跌</b><span>${pctS(r.r20)} / ${pctS(r.r60)}</span><b>52 週高點</b><span>${r.h52 ?? '—'}（目前距離 ${pctS(r.d52)}）</span></div>
+  <h3>籌碼</h3><div class="kv"><b>外資近 20 日</b><span class="${cls(r.fr)}">${lots(r.f20)}（占成交量 ${pctS(r.fr, 2)}）</span><b>投信近 20 日</b><span class="${cls(r.tr)}">${lots(r.t20)}（占成交量 ${pctS(r.tr, 2)}）</span>
+  <b>20 日均成交值</b><span>${r.v20 != null ? `${fmt(r.v20)} 百萬元` : '—'}</span></div>
+  <p class="muted small">均線、漲跌、52 週高點都已還原配息和分割。</p>`;
+  d.showModal();
+  $('#dclose').onclick = () => d.close();
 }
 
 // ---------- 條件（選股、回測共用）----------
@@ -382,7 +397,8 @@ function renderAbout() {
   <li><b>籌碼 20%</b>：外資、投信近 20 日買賣超占成交量的比例，加上投信近 5 日動向。</li>
   <li><b>趨勢 20%</b>：股價和月線、季線的距離，20 日和 60 日漲跌。離季線超過 35% 會扣分（追高風險）。</li>
   </ul>
-  <p>上方的「大盤溫度」用 0050 和季線的距離、全市場站上季線的比例，粗略看整體市場的風險。</p></div>
+  <p>上方的「大盤溫度」用 0050 和季線的距離、全市場站上季線的比例，粗略看整體市場的風險。</p>
+  <p>持股健檢也可以加 0050，但 ETF 沒有營收和財報，不打分數，只看股價趨勢和法人買賣。其他 ETF 目前沒有資料。</p></div>
   <div class="card"><h3>篩選條件</h3><ul>
   <li><b>獲利品質</b>：最新一季的單季毛利率、營業利益率是否比去年同季高；ROE = 近四季歸屬母公司淨利 ÷ 平均歸屬母公司權益；「營收成長但獲利下滑」= 單季營收比去年同季高，營業利益（金融業用淨利）卻比較低。</li>
   <li><b>營收創新高</b>：最新月營收是近 12 個月最高；或月營收連續 N 個月比去年同月高。</li>

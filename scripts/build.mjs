@@ -293,12 +293,23 @@ function buildSnapshot() {
     etf: '0050', close: ef?.close ?? null, ma60: ef?.ma60 ? r2((ef.ma60 / ef.A) * ef.close) : null,
     ret20: r1(ef?.ret20), breadth: above.length ? Math.round((above.filter((r) => r.g60 > 0).length / above.length) * 100) : null, breadthN: above.length,
   };
+  // ETF（目前只有 0050）：給持股健檢和細節頁看股價趨勢、法人，不打分數，也不進選股和回測
+  const etfs = [];
+  if (ef) {
+    const toPx = (a) => (a == null ? null : r2((a / ef.A) * ef.close)), ratio = (a, b) => (b > 0 ? r2((a / b) * 100) : null);
+    etfs.push({
+      c: '0050', n: names['0050']?.[0] || '0050', i: 'ETF', mk: 'tw', etf: 1, p: ef.close, ch: ef.ref > 0 ? r2(ef.close - ef.ref) : null, v20: r1(ef.v20),
+      m20: toPx(ef.ma20), m60: toPx(ef.ma60), m240: toPx(ef.ma240), g60: r1(ef.ma60 ? (ef.A / ef.ma60 - 1) * 100 : null), g240: r1(ef.g240),
+      r20: r1(ef.ret20), r60: r1(ef.ret60), d52: r1(ef.d52), h52: toPx(ef.hi52),
+      fr: ratio(ef.f20, ef.vol20), tr: ratio(ef.t20, ef.vol20), f20: ef.f20, t20: ef.t20, t5: ef.t5, s: null, days: ef.days,
+    });
+  }
   const count = (k) => { const m = {}; for (const r of out) if (r[k]) m[r[k]] = (m[r[k]] || 0) + 1; return Object.entries(m).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null; };
   const revMonth = count('rmo');
   for (const r of out) if (r.rmo === revMonth) delete r.rmo;
   const snap = {
     date: LD, generated: new Date().toISOString(), revMonth, quarter: count('eq'), xDates: x.dates,
-    tdcc: TD.at(-1) ?? null, tdccFirst: TD[0] ?? null, tdccWeeks: TD.length, pledgeMonth: pledge?.month ?? null, hist, market, rows: out,
+    tdcc: TD.at(-1) ?? null, tdccFirst: TD[0] ?? null, tdccWeeks: TD.length, pledgeMonth: pledge?.month ?? null, hist, market, rows: out, etfs,
   };
   writeJSON('snapshot.json', snap);
   log('快照', LD, out.length, '檔（上市', out.filter((r) => r.mk === 'tw').length, '、上櫃', out.filter((r) => r.mk === 'tp').length, '）');
